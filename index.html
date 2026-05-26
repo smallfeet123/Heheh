@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Slope Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            background: linear-gradient(to bottom, #87ceeb, #e0f6ff);
+            border: 3px solid #333;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background: linear-gradient(to bottom, #87ceeb, #e0f6ff);
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #333;
+            font-size: 24px;
+            font-weight: bold;
+            z-index: 10;
+        }
+
+        #score {
+            margin-bottom: 10px;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 40px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 100;
+            display: none;
+            font-size: 28px;
+            min-width: 300px;
+        }
+
+        #gameOver h1 {
+            margin-bottom: 20px;
+            font-size: 48px;
+        }
+
+        #gameOver p {
+            margin: 10px 0;
+            font-size: 24px;
+        }
+
+        #gameOver button {
+            margin-top: 20px;
+            padding: 10px 30px;
+            font-size: 20px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        #gameOver button:hover {
+            background: #764ba2;
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #333;
+            font-size: 14px;
+            text-align: center;
+            z-index: 5;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <div id="ui">
+            <div id="score">Score: 0</div>
+            <div id="level">Level: 1</div>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+        <div id="gameOver">
+            <h1>GAME OVER</h1>
+            <p id="finalScore">Score: 0</p>
+            <button onclick="location.reload()">Play Again</button>
+        </div>
+        <div class="instructions">Use LEFT/RIGHT arrow keys or A/D to move</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        canvas.width = 800;
+        canvas.height = 600;
+
+        // Game variables
+        let score = 0;
+        let level = 1;
+        let gameRunning = true;
+        let speed = 3;
+        let slopeOffset = 0;
+
+        // Ball object
+        const ball = {
+            x: canvas.width / 2,
+            y: canvas.height - 100,
+            radius: 10,
+            vx: 0,
+            vy: 0,
+            gravity: 0.4
+        };
+
+        // Slope dimensions
+        const slopeWidth = 150;
+        const slopeHeight = canvas.height;
+
+        // Obstacles
+        let obstacles = [];
+        let obstacleSpawnRate = 0.02;
+
+        // Input handling
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        function drawSlope() {
+            const slopeX = (canvas.width - slopeWidth) / 2;
+            
+            // Draw slope background
+            ctx.fillStyle = '#4CAF50';
+            ctx.beginPath();
+            ctx.moveTo(slopeX, 0);
+            ctx.lineTo(slopeX + slopeWidth, 0);
+            ctx.lineTo(slopeX + slopeWidth + 200, canvas.height);
+            ctx.lineTo(slopeX - 200, canvas.height);
+            ctx.closePath();
+            ctx.fill();
+
+            // Draw slope lines
+            ctx.strokeStyle = '#45a049';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < canvas.height; i += 30) {
+                ctx.beginPath();
+                ctx.moveTo(slopeX - 200 + (i / canvas.height) * 200, i);
+                ctx.lineTo(slopeX + slopeWidth + (i / canvas.height) * 200, i);
+                ctx.stroke();
+            }
+        }
+
+        function drawBall() {
+            ctx.fillStyle = '#FF6B6B';
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Ball shine
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.beginPath();
+            ctx.arc(ball.x - 3, ball.y - 3, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawObstacles() {
+            ctx.fillStyle = '#FF9800';
+            obstacles.forEach(obs => {
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+            });
+        }
+
+        function spawnObstacle() {
+            if (Math.random() < obstacleSpawnRate) {
+                const slopeX = (canvas.width - slopeWidth) / 2;
+                const obs = {
+                    x: slopeX + Math.random() * (slopeWidth - 40),
+                    y: -20,
+                    width: 40,
+                    height: 20,
+                    speed: speed
+                };
+                obstacles.push(obs);
+            }
+        }
+
+        function updateObstacles() {
+            obstacles.forEach((obs, index) => {
+                obs.y += obs.speed;
+                
+                // Check collision with ball
+                if (checkCollision(ball, obs)) {
+                    endGame();
+                }
+
+                // Remove off-screen obstacles
+                if (obs.y > canvas.height) {
+                    obstacles.splice(index, 1);
+                    score += 10;
+                    updateScore();
+                    
+                    // Increase difficulty
+                    if (score % 100 === 0) {
+                        level++;
+                        speed += 0.5;
+                        obstacleSpawnRate += 0.002;
+                    }
+                }
+            });
+        }
+
+        function checkCollision(ball, obs) {
+            return ball.x + ball.radius > obs.x &&
+                   ball.x - ball.radius < obs.x + obs.width &&
+                   ball.y + ball.radius > obs.y &&
+                   ball.y - ball.radius < obs.y + obs.height;
+        }
+
+        function updateBall() {
+            const slopeX = (canvas.width - slopeWidth) / 2;
+            const moveSpeed = 5;
+
+            // Handle input
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) {
+                ball.vx = -moveSpeed;
+            } else if (keys['ArrowRight'] || keys['d'] || keys['D']) {
+                ball.vx = moveSpeed;
+            } else {
+                ball.vx *= 0.8; // Friction
+            }
+
+            // Apply gravity
+            ball.vy += ball.gravity;
+
+            // Update position
+            ball.x += ball.vx;
+            ball.y += ball.vy;
+
+            // Boundaries
+            if (ball.x - ball.radius < slopeX) {
+                ball.x = slopeX + ball.radius;
+            }
+            if (ball.x + ball.radius > slopeX + slopeWidth) {
+                ball.x = slopeX + slopeWidth - ball.radius;
+            }
+
+            // Check if ball fell off bottom
+            if (ball.y > canvas.height) {
+                endGame();
+            }
+        }
+
+        function updateScore() {
+            document.getElementById('score').textContent = `Score: ${score}`;
+            document.getElementById('level').textContent = `Level: ${level}`;
+        }
+
+        function endGame() {
+            gameRunning = false;
+            document.getElementById('gameOver').style.display = 'block';
+            document.getElementById('finalScore').textContent = `Score: ${score}`;
+        }
+
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawSlope();
+            
+            if (gameRunning) {
+                updateBall();
+                spawnObstacle();
+                updateObstacles();
+            }
+
+            drawObstacles();
+            drawBall();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        updateScore();
+        gameLoop();
+    </script>
+</body>
+</html>
